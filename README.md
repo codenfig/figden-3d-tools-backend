@@ -76,6 +76,18 @@ The API currently accepts selected Blender, 3D, image, archive and documentation
 
 Checkout uses catalogue prices from the database, requires all cart items to share one currency, and snapshots product names, seller IDs, prices and the proposed 20% commission split into order records. The commission rate is an initial implementation assumption and should be made configurable before launch. Digital products are single-quantity cart entries. Orders remain `PENDING_PAYMENT` / `UNPAID`: this API does not initiate or verify a payment, create a licence, or grant customer downloads. Payment confirmation must later come only from a verified, idempotent provider webhook.
 
+### Payments (Flutterwave integration foundation)
+- `POST /api/payments/orders/:orderId/checkout` (authenticated; creates a hosted Flutterwave checkout session)
+- `GET /api/payments/orders/:orderId/status` (authenticated; reads the customer's payment state)
+- `GET /api/payments/flutterwave/callback` (provider redirect; verifies the transaction server-side before updating an order)
+- `POST /api/payments/flutterwave/webhook` (public provider webhook; requires the configured `verif-hash` signature)
+
+Configure `FLW_SECRET_KEY`, `FLW_SECRET_HASH` and `FLW_CALLBACK_URL` in the backend environment. The callback URL must be publicly reachable over HTTPS in production and registered in the Flutterwave dashboard. Keep the secret key and webhook hash out of source control. Use Flutterwave test-mode credentials before live credentials. TZS checkout defaults to `card,mobilemoneytanzania`; international checkout defaults to `card`. Set `FLW_TZS_PAYMENT_OPTIONS` and `FLW_INTL_PAYMENT_OPTIONS` only to methods enabled for the merchant account.
+
+The backend creates a payment attempt against an existing unpaid order, uses the server-stored order amount/currency, and verifies the provider transaction ID, reference, status, exact amount and currency before marking an order PAID. Webhook requests are checked against `FLW_SECRET_HASH`, and verification failures return a retryable server error. The browser redirect is not trusted as proof of payment.
+
+**Marketplace settlement limitation:** this initial integration collects the full order amount into the configured Figden merchant account. It does not split funds to seller subaccounts or pay sellers. Do not enable live marketplace sales until Flutterwave confirms in writing that the Figden business account, seller onboarding/KYC, Tanzanian and international seller subaccounts, settlement currencies, split-payment configuration, fees, refunds and payout model are supported. Seller wallet accounting and weekly payouts remain future work.
+
 ## Database
 Run migrations with `npm run db:migrate`. Do not use Sequelize `sync({ alter: true })` in production; use reviewed migrations.
 
