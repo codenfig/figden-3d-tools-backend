@@ -1,7 +1,6 @@
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const { z } = require('zod');
-const { Op } = require('sequelize');
 const User = require('../users/user.model');
 const RefreshToken = require('./refresh-token.model');
 const { hashToken, getJwtConfig } = require('./auth.utils');
@@ -86,7 +85,7 @@ async function refresh(req, res) {
     });
     if (updated !== 1) throw new Error('Refresh token has already been used.');
     await RefreshToken.create({
-      userId: user.id, tokenHash: hashToken(tokens.refreshToken), expiresAt: new Date(decoded.exp * 1000), transaction
+      userId: user.id, tokenHash: hashToken(tokens.refreshToken), expiresAt: new Date(decoded.exp * 1000)
     }, { transaction });
   });
   return res.json({ success: true, data: { user: publicUser(user), ...tokens } });
