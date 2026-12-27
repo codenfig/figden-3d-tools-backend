@@ -13,14 +13,25 @@ const columnFor = bucket => ({
 })[bucket];
 
 async function getOrCreateWallet({ sellerId = null, currency, ownerType = 'SELLER' }, transaction) {
+  const normalizedCurrency = String(currency || '').toUpperCase();
+  if (!/^[A-Z]{3}$/.test(normalizedCurrency)) throw new Error('Invalid wallet currency.');
+  if (!['SELLER', 'PLATFORM'].includes(ownerType)) throw new Error('Invalid wallet owner type.');
+  if (ownerType === 'SELLER' && !sellerId) throw new Error('A seller ID is required for seller wallets.');
+  if (ownerType === 'PLATFORM' && sellerId !== null) throw new Error('Platform wallets cannot have a seller ID.');
+
   const where = ownerType === 'PLATFORM'
-    ? { ownerType, sellerId: null, currency }
-    : { ownerType, sellerId, currency };
-  const [wallet] = await SellerWallet.findOrCreate({
+    ? { ownerType, sellerId: null, currency: normalizedCurrency }
+    : { ownerType, sellerId, currency: normalizedCurrency };
+  await SellerWallet.findOrCreate({
     where, defaults: { ...where }, transaction,
     lock: transaction?.LOCK.UPDATE
   });
-  return wallet;
+
+  // Explicitly lock the persisted row. Every balance mutation must serialize
+  // against other postings to this wallet, including concurrent order payments.
+  return SellerWallet.findOne({
+    where, transaction, lock: transaction?.LOCK.UPDATE
+  });
 }
 
 async function postEntry({ wallet, entryType, bucket, direction, amount, currency, idempotencyKey, orderId = null, orderItemId = null, payoutRequestId = null, description, metadata = null }, transaction) {
