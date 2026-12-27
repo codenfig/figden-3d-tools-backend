@@ -117,9 +117,10 @@ async function reviewPayout(req, res) {
 async function releasePending(req, res) {
   const parsed = z.object({
     sellerId: z.string().uuid(), currency: z.string().length(3).transform(v => v.toUpperCase()),
-    amount: z.string().regex(/^\d{1,12}(\.\d{1,2})?$/), reason: z.string().trim().min(5).max(500)
+    amount: z.string().regex(/^\d{1,12}(\.\d{1,2})?$/), reason: z.string().trim().min(5).max(500),
+    idempotencyKey: z.string().trim().min(8).max(100).regex(/^[A-Za-z0-9._:-]+$/)
   }).strict().safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ success: false, message: 'Provide sellerId, currency, amount and a reason.' });
+  if (!parsed.success) return res.status(400).json({ success: false, message: 'Provide sellerId, currency, amount, reason and a unique idempotencyKey.' });
   if (finance.cents(parsed.data.amount) <= 0n) return res.status(400).json({ success: false, message: 'Release amount must be greater than zero.' });
   try {
     const result = await sequelize.transaction(async transaction => {
@@ -128,7 +129,7 @@ async function releasePending(req, res) {
         transaction, lock: transaction.LOCK.UPDATE
       });
       if (!wallet) return null;
-      const key = `admin-release:${req.user.id}:${require('crypto').randomUUID()}`;
+      const key = `admin-release:${req.user.id}:${parsed.data.idempotencyKey}`;
       await finance.moveBalance({ wallet, from: 'PENDING', to: 'AVAILABLE', amount: parsed.data.amount, key, entryType: 'EARNINGS_RELEASED', description: parsed.data.reason, metadata: { releasedBy: req.user.id } }, transaction);
       return wallet;
     });
