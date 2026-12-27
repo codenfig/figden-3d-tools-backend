@@ -1,8 +1,38 @@
-node_modules/
+# Environment variables
 .env
 .env.*
 !.env.example
+
+# Dependencies
+node_modules/
+
+# Build files
+dist/
+build/
+
+# Testing and coverage
 coverage/
-.DS_Store
-npm-debug.log*
+
+# Logs
+logs/
 *.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# macOS system files
+.DS_Store
+
+# IDE settings
+.vscode/
+.idea/
+
+# Local configuration
+config/local.json
+
+# Uploaded files
+uploads/
+
+# Temporary files
+tmp/
+temp/
