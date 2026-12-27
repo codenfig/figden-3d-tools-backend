@@ -1,5 +1,5 @@
 const { z } = require('zod');
-const { Op, Transaction } = require('sequelize');
+const { Transaction } = require('sequelize');
 const sequelize = require('../../config/database');
 const SellerProfile = require('../sellers/seller.model');
 const { SellerWallet, LedgerEntry, PayoutRequest } = require('./finance.models');
@@ -35,6 +35,7 @@ async function requestPayout(req, res) {
     note: z.string().trim().max(500).optional()
   }).strict().safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ success: false, message: 'Provide a valid amount and three-letter currency code.' });
+  if (finance.cents(parsed.data.amount) <= 0n) return res.status(400).json({ success: false, message: 'Payout amount must be greater than zero.' });
   const seller = await sellerProfile(req.user.id);
   if (!seller) return res.status(403).json({ success: false, message: 'An approved seller account is required.' });
   try {
@@ -119,6 +120,7 @@ async function releasePending(req, res) {
     amount: z.string().regex(/^\d{1,12}(\.\d{1,2})?$/), reason: z.string().trim().min(5).max(500)
   }).strict().safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ success: false, message: 'Provide sellerId, currency, amount and a reason.' });
+  if (finance.cents(parsed.data.amount) <= 0n) return res.status(400).json({ success: false, message: 'Release amount must be greater than zero.' });
   try {
     const result = await sequelize.transaction(async transaction => {
       const wallet = await SellerWallet.findOne({
