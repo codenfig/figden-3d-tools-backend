@@ -1,4 +1,6 @@
-const { SellerWallet, LedgerEntry } = require('./finance.models');
+const { Transaction } = require('sequelize');
+const sequelize = require('../../config/database');
+const { SellerWallet, LedgerEntry, PayoutRequest } = require('./finance.models');
 
 const cents = value => {
   const text = String(value);
@@ -77,6 +79,67 @@ async function moveBalance({ wallet, from, to, amount, key, entryType, descripti
   await postEntry({ wallet, entryType, bucket: to, direction: 'CREDIT', amount: value, currency: wallet.currency, idempotencyKey: `${key}:credit`, description, payoutRequestId, metadata }, transaction);
 }
 
+function samePayoutRequest(existing, requested) {
+  return existing.sellerId === requested.sellerId &&
+    existing.currency === requested.currency &&
+    cents(existing.amount) === cents(requested.amount) &&
+    (existing.sellerNote || null) === (requested.sellerNote || null);
+}
+
+async function createPayoutRequest({ sellerId, currency, amount, idempotencyKey, sellerNote = null }) {
+  const normalizedCurrency = String(currency || '').toUpperCase();
+  const normalizedAmount = money(cents(amount));
+  if (!idempotencyKey || !/^[A-Za-z0-9._:-]{8,120}$/.test(idempotencyKey)) {
+    throw Object.assign(new Error('A valid Idempotency-Key header is required.'), { status: 400 });
+  }
+
+  try {
+    return await sequelize.transaction({
+      isolationLevel: Transaction.ISOLATION_LEVELS.SERIALIZABLE
+    }, async transaction => {
+      const wallet = await SellerWallet.findOne({
+        where: { ownerType: 'SELLER', sellerId, currency: normalizedCurrency },
+        transaction,
+        lock: transaction.LOCK.UPDATE
+      });
+      if (!wallet) throw Object.assign(new Error('No wallet exists for this currency.'), { status: 409 });
+
+      const requested = { sellerId, currency: normalizedCurrency, amount: normalizedAmount, sellerNote: sellerNote || null };
+      const existing = await PayoutRequest.findOne({
+        where: { sellerId, idempotencyKey }, transaction
+      });
+      if (existing) {
+        if (!samePayoutRequest(existing, requested)) {
+          throw Object.assign(new Error('Idempotency key was already used for a different payout request.'), { status: 409 });
+        }
+        return { payout: existing, replayed: true };
+      }
+
+      const payout = await PayoutRequest.create({
+        ...requested, walletId: wallet.id, idempotencyKey, status: 'REQUESTED'
+      }, { transaction });
+      await moveBalance({
+        wallet, from: 'AVAILABLE', to: 'RESERVED', amount: normalizedAmount,
+        key: `payout:${payout.id}:reserve`, entryType: 'PAYOUT_RESERVED',
+        payoutRequestId: payout.id, description: 'Seller payout request reserved'
+      }, transaction);
+      return { payout, replayed: false };
+    });
+  } catch (error) {
+    // A unique-key race can happen if the same key is submitted concurrently
+    // against different currency wallets. Resolve it after the losing
+    // transaction has rolled back, without reserving funds a second time.
+    if (error.name === 'SequelizeUniqueConstraintError' || error.original?.code === '23505') {
+      const existing = await PayoutRequest.findOne({ where: { sellerId, idempotencyKey } });
+      if (existing && samePayoutRequest(existing, {
+        sellerId, currency: normalizedCurrency, amount: normalizedAmount, sellerNote: sellerNote || null
+      })) return { payout: existing, replayed: true };
+      throw Object.assign(new Error('Idempotency key was already used for a different payout request.'), { status: 409 });
+    }
+    throw error;
+  }
+}
+
 async function allocatePaidOrder({ order, items }, transaction) {
   for (const item of items) {
     const sellerWallet = await getOrCreateWallet({ sellerId: item.sellerId, currency: item.currency }, transaction);
@@ -98,4 +161,4 @@ async function allocatePaidOrder({ order, items }, transaction) {
   }
 }
 
-module.exports = { cents, money, getOrCreateWallet, postEntry, moveBalance, allocatePaidOrder, canTransitionPayout };
+module.exports = { cents, money, getOrCreateWallet, postEntry, moveBalance, allocatePaidOrder, canTransitionPayout, samePayoutRequest, createPayoutRequest };
