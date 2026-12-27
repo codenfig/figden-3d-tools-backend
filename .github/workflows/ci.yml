@@ -40,7 +40,7 @@ jobs:
           node-version: 22
       - name: Install dependencies
         run: npm install
-      - name: Run automated tests
-        run: npm test
       - name: Apply database migrations
         run: npx sequelize-cli db:migrate --env test
+      - name: Run automated tests
+        run: npm test
