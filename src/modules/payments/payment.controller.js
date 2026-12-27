@@ -1,8 +1,9 @@
 const { Transaction } = require('sequelize');
 const sequelize = require('../../config/database');
 const User = require('../users/user.model');
-const { Order } = require('../commerce/commerce.models');
+const { Order, OrderItem } = require('../commerce/commerce.models');
 const { PaymentAttempt, PaymentWebhookEvent } = require('./payment.models');
+const finance = require('../finance/finance.service');
 const flutterwave = require('./flutterwave.service');
 
 const toMinor = value => {
@@ -55,9 +56,8 @@ async function verifyAndApplyPayment({ transactionId, expectedTxRef }) {
   const order = await Order.findByPk(attempt.orderId);
   if (!order) throw new Error('Order not found for payment attempt.');
 
-  const verifiedAmount = tx.amount;
   const expectedAmount = toMinor(attempt.amount);
-  const actualAmount = toMinor(verifiedAmount);
+  const actualAmount = toMinor(tx.amount);
   if (tx.status !== 'successful' || tx.currency !== attempt.currency || actualAmount !== expectedAmount) {
     if (tx.status === 'successful') await attempt.update({ status: 'REQUIRES_REVIEW', providerTransactionId: String(tx.id), providerResponse: { status: tx.status, currency: tx.currency, amount: String(tx.amount) } });
     else if (!['SUCCESSFUL', 'REQUIRES_REVIEW'].includes(attempt.status)) await attempt.update({ status: 'FAILED', providerTransactionId: String(tx.id) });
@@ -69,6 +69,9 @@ async function verifyAndApplyPayment({ transactionId, expectedTxRef }) {
     const lockedOrder = await Order.findByPk(order.id, { transaction, lock: transaction.LOCK.UPDATE });
     if (lockedAttempt.status === 'SUCCESSFUL' && lockedOrder.paymentStatus === 'PAID') return { paid: true, duplicate: true };
     if (lockedOrder.paymentStatus === 'PAID') return { paid: false, reason: 'Order already has a successful payment.' };
+    const items = await OrderItem.findAll({ where: { orderId: lockedOrder.id }, transaction, lock: transaction.LOCK.UPDATE });
+    if (!items.length) throw new Error('Paid order has no order items; manual review is required.');
+    await finance.allocatePaidOrder({ order: lockedOrder, items }, transaction);
     await lockedAttempt.update({
       status: 'SUCCESSFUL', providerTransactionId: String(tx.id), verifiedAt: new Date(),
       providerResponse: { status: tx.status, currency: tx.currency, amount: String(tx.amount), flwRef: tx.flw_ref || null }
@@ -99,7 +102,6 @@ async function webhook(req, res) {
     return res.status(500).json({ received: true, processed: false });
   }
 }
-
 
 async function callback(req, res) {
   const transactionId = req.query.transaction_id;

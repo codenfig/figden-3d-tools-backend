@@ -74,7 +74,7 @@ The API currently accepts selected Blender, 3D, image, archive and documentation
 - `POST /api/commerce/checkout` (authenticated; creates a pending, unpaid order)
 - `GET /api/commerce/orders` (authenticated; paginated customer order history)
 
-Checkout uses catalogue prices from the database, requires all cart items to share one currency, and snapshots product names, seller IDs, prices and the proposed 20% commission split into order records. The commission rate is an initial implementation assumption and should be made configurable before launch. Digital products are single-quantity cart entries. Orders remain `PENDING_PAYMENT` / `UNPAID`: this API does not initiate or verify a payment, create a licence, or grant customer downloads. Payment confirmation must later come only from a verified, idempotent provider webhook.
+Checkout uses catalogue prices from the database, requires all cart items to share one currency, and snapshots product names, seller IDs, prices and the proposed 20% commission split into order records. The commission rate is an initial implementation assumption and should be made configurable before launch. Digital products are single-quantity cart entries.
 
 ### Payments (Flutterwave integration foundation)
 - `POST /api/payments/orders/:orderId/checkout` (authenticated; creates a hosted Flutterwave checkout session)
@@ -84,14 +84,25 @@ Checkout uses catalogue prices from the database, requires all cart items to sha
 
 Configure `FLW_SECRET_KEY`, `FLW_SECRET_HASH` and `FLW_CALLBACK_URL` in the backend environment. The callback URL must be publicly reachable over HTTPS in production and registered in the Flutterwave dashboard. Keep the secret key and webhook hash out of source control. Use Flutterwave test-mode credentials before live credentials. TZS checkout defaults to `card,mobilemoneytanzania`; international checkout defaults to `card`. Set `FLW_TZS_PAYMENT_OPTIONS` and `FLW_INTL_PAYMENT_OPTIONS` only to methods enabled for the merchant account.
 
-The backend creates a payment attempt against an existing unpaid order, uses the server-stored order amount/currency, and verifies the provider transaction ID, reference, status, exact amount and currency before marking an order PAID. Webhook requests are checked against `FLW_SECRET_HASH`, and verification failures return a retryable server error. The browser redirect is not trusted as proof of payment.
+The backend creates a payment attempt against an existing unpaid order, uses the server-stored order amount/currency, and verifies the provider transaction ID, reference, status, exact amount and currency before marking an order PAID. A successful verified payment now creates immutable seller and platform ledger credits using the order-item commission snapshots. Webhook requests are checked against `FLW_SECRET_HASH`, and verification failures return a retryable server error. The browser redirect is not trusted as proof of payment.
 
-**Marketplace settlement limitation:** this initial integration collects the full order amount into the configured Figden merchant account. It does not split funds to seller subaccounts or pay sellers. Do not enable live marketplace sales until Flutterwave confirms in writing that the Figden business account, seller onboarding/KYC, Tanzanian and international seller subaccounts, settlement currencies, split-payment configuration, fees, refunds and payout model are supported. Seller wallet accounting and weekly payouts remain future work.
+### Seller wallets and payouts (accounting foundation only)
+- `GET /api/finance/seller/wallet` (approved seller; balances separated by currency)
+- `GET /api/finance/seller/ledger` (approved seller; paginated immutable ledger)
+- `POST /api/finance/seller/payout-requests` with `{ "amount": "25.00", "currency": "USD", "note": "..." }`
+- `GET /api/finance/seller/payout-requests` (approved seller)
+- `GET /api/finance/admin/payout-requests` (ADMIN or SUPER_ADMIN; optional status filter)
+- `PATCH /api/finance/admin/payout-requests/:id` (ADMIN or SUPER_ADMIN; approve, mark paid, fail or cancel)
+- `POST /api/finance/admin/release-pending` (ADMIN or SUPER_ADMIN; manually release seller funds after settlement/hold checks)
+
+Wallets keep pending, available, reserved and paid-out balances separately for each currency. Ledger entries are append-only, use unique idempotency keys, and record both sides of balance movements. A verified payment initially credits seller earnings and platform commission to PENDING. An administrator must confirm settlement/hold conditions before moving seller funds to AVAILABLE. A seller payout request reserves available funds; failed/cancelled requests return them to AVAILABLE. Marking a request PAID records an externally completed payment and requires an external reference.
+
+**No automatic seller transfer is performed by this module.** Weekly payout scheduling, seller bank/mobile-money beneficiary verification, provider transfer API integration, transfer webhooks, refunds/chargebacks and automated reconciliation are not yet implemented. Do not treat an approved payout request as a transfer instruction or promise a payout date.
+
+**Marketplace settlement limitation:** this initial integration collects the full order amount into the configured Figden merchant account. It does not split funds to seller subaccounts. Do not enable live marketplace sales until Flutterwave confirms in writing that the Figden business account, seller onboarding/KYC, Tanzanian and international seller subaccounts, settlement currencies, split-payment configuration, fees, refunds and payout model are supported.
 
 ## Database
 Run migrations with `npm run db:migrate`. Do not use Sequelize `sync({ alter: true })` in production; use reviewed migrations.
 
 ## Security and launch readiness
-Never commit `.env`, credentials, private keys, payment secrets or customer data. Configure production TLS, secure secret storage, exact CORS origins, rate limits, backups and monitoring before deployment. Configure a trusted email provider and implement email verification/password recovery before public launch.
-
-Digital file storage and signed downloads are implemented for seller/admin workflows. Cart and pending-order creation are implemented; payment collection, verified payment webhooks, licences, customer downloads, seller wallets and weekly payouts are not yet implemented. Payment-provider eligibility, seller KYC, international payouts, tax treatment and marketplace legal requirements must be verified before enabling transactions.
+Never commit `.env`, credentials, private keys, payment secrets or customer data. Configure production TLS, secure secret storage, exact CORS origins, rate limits, backups and monitoring before deployment. Configure a trusted email provider and implement email verification/password recovery before public launch. Perform a full migration review, PostgreSQL integration test, Flutterwave sandbox payment and webhook test, and payout reconciliation test before launch.
