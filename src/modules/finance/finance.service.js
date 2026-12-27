@@ -57,12 +57,14 @@ async function allocatePaidOrder({ order, items }, transaction) {
       idempotencyKey: `order-item:${item.id}:seller-earning`, orderId: order.id, orderItemId: item.id,
       description: `Seller proceeds for order ${order.orderNumber}`
     }, transaction);
-    await postEntry({
-      wallet: platformWallet, entryType: 'PLATFORM_COMMISSION', bucket: 'PENDING', direction: 'CREDIT',
-      amount: item.commissionAmount, currency: item.currency,
-      idempotencyKey: `order-item:${item.id}:platform-commission`, orderId: order.id, orderItemId: item.id,
-      description: `Platform commission for order ${order.orderNumber}`
-    }, transaction);
+    if (cents(item.commissionAmount) > 0n) {
+      await postEntry({
+        wallet: platformWallet, entryType: 'PLATFORM_COMMISSION', bucket: 'PENDING', direction: 'CREDIT',
+        amount: item.commissionAmount, currency: item.currency,
+        idempotencyKey: `order-item:${item.id}:platform-commission`, orderId: order.id, orderItemId: item.id,
+        description: `Platform commission for order ${order.orderNumber}`
+      }, transaction);
+    }
   }
 }
 
