@@ -3,6 +3,7 @@ const { Op } = require('sequelize');
 const crypto = require('crypto');
 const Category = require('./category.model');
 const Product = require('./product.model');
+const ProductFile = require('./product-file.model');
 const SellerProfile = require('../sellers/seller.model');
 
 const slugify = value => value.toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
@@ -79,6 +80,8 @@ async function submitForReview(req, res) {
   const product = await Product.findOne({ where: { id: req.params.id, sellerId: seller.id } });
   if (!product) return res.status(404).json({ success: false, message: 'Product not found.' });
   if (!['DRAFT', 'REJECTED'].includes(product.status)) return res.status(409).json({ success: false, message: 'Only draft or rejected products can be submitted.' });
+  const mainFile = await ProductFile.findOne({ where: { productId: product.id, fileRole: 'MAIN', status: 'AVAILABLE' } });
+  if (!mainFile) return res.status(400).json({ success: false, message: 'Upload and verify a MAIN product file before submitting for review.' });
   await product.update({ status: 'PENDING_REVIEW', rejectionReason: null });
   return res.json({ success: true, message: 'Product submitted for review.', data: { product } });
 }
