@@ -2,7 +2,7 @@ const { SellerWallet, LedgerEntry } = require('./finance.models');
 
 const cents = value => {
   const text = String(value);
-  if (!/^\\d{1,12}(\\.\\d{1,2})?$/.test(text)) throw new Error('Invalid monetary amount.');
+  if (!/^\d{1,12}(\.\d{1,2})?$/.test(text)) throw new Error('Invalid monetary amount.');
   const [whole, fraction = ''] = text.split('.');
   return BigInt(whole) * 100n + BigInt((fraction + '00').slice(0, 2));
 };
