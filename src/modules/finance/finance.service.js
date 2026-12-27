@@ -2,7 +2,7 @@ const { SellerWallet, LedgerEntry } = require('./finance.models');
 
 const cents = value => {
   const text = String(value);
-  if (!/^\d{1,12}(\.\d{1,2})?$/.test(text)) throw new Error('Invalid monetary amount.');
+  if (!/^\\d{1,12}(\\.\\d{1,2})?$/.test(text)) throw new Error('Invalid monetary amount.');
   const [whole, fraction = ''] = text.split('.');
   return BigInt(whole) * 100n + BigInt((fraction + '00').slice(0, 2));
 };
@@ -11,6 +11,18 @@ const columnFor = bucket => ({
   PENDING: 'pendingBalance', AVAILABLE: 'availableBalance',
   RESERVED: 'reservedBalance', PAID_OUT: 'paidOutBalance'
 })[bucket];
+
+const PAYOUT_TRANSITIONS = Object.freeze({
+  REQUESTED: Object.freeze(['APPROVED', 'CANCELLED']),
+  APPROVED: Object.freeze(['PAID', 'FAILED', 'CANCELLED']),
+  PAID: Object.freeze([]),
+  FAILED: Object.freeze([]),
+  CANCELLED: Object.freeze([])
+});
+
+function canTransitionPayout(current, next) {
+  return (PAYOUT_TRANSITIONS[current] || []).includes(next);
+}
 
 async function getOrCreateWallet({ sellerId = null, currency, ownerType = 'SELLER' }, transaction) {
   const normalizedCurrency = String(currency || '').toUpperCase();
@@ -86,4 +98,4 @@ async function allocatePaidOrder({ order, items }, transaction) {
   }
 }
 
-module.exports = { cents, money, getOrCreateWallet, postEntry, moveBalance, allocatePaidOrder };
+module.exports = { cents, money, getOrCreateWallet, postEntry, moveBalance, allocatePaidOrder, canTransitionPayout };
