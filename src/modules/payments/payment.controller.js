@@ -115,7 +115,7 @@ async function callback(req, res) {
       }
     } catch (_error) { result = { paid: false }; }
   }
-  const frontend = (process.env.FRONTEND_URL || 'http://localhost:4200').split(',')[0].trim().replace(/\\/$/, '');
+  const frontend = (process.env.FRONTEND_URL || 'http://localhost:4200').split(',')[0].trim().replace(/\/$/, '');
   const params = new URLSearchParams({ status: result.paid ? 'success' : 'pending', ...(orderId ? { orderId } : {}) });
   return res.redirect(303, `${frontend}/payment-result?${params.toString()}`);
 }
