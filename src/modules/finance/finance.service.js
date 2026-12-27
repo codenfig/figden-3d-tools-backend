@@ -1,5 +1,3 @@
-const { Op } = require('sequelize');
-const sequelize = require('../../config/database');
 const { SellerWallet, LedgerEntry } = require('./finance.models');
 
 const cents = value => {
@@ -15,21 +13,13 @@ const columnFor = bucket => ({
 })[bucket];
 
 async function getOrCreateWallet({ sellerId = null, currency, ownerType = 'SELLER' }, transaction) {
-  let wallet = await SellerWallet.findOne({
-    where: ownerType === 'PLATFORM' ? { ownerType, sellerId: null, currency } : { ownerType, sellerId, currency },
-    transaction, lock: transaction?.LOCK.UPDATE
+  const where = ownerType === 'PLATFORM'
+    ? { ownerType, sellerId: null, currency }
+    : { ownerType, sellerId, currency };
+  const [wallet] = await SellerWallet.findOrCreate({
+    where, defaults: { ...where }, transaction,
+    lock: transaction?.LOCK.UPDATE
   });
-  if (!wallet) {
-    try {
-      wallet = await SellerWallet.create({ ownerType, sellerId, currency }, { transaction });
-    } catch (error) {
-      if (error.name !== 'SequelizeUniqueConstraintError') throw error;
-      wallet = await SellerWallet.findOne({
-        where: ownerType === 'PLATFORM' ? { ownerType, sellerId: null, currency } : { ownerType, sellerId, currency },
-        transaction, lock: transaction?.LOCK.UPDATE
-      });
-    }
-  }
   return wallet;
 }
 
@@ -39,6 +29,7 @@ async function postEntry({ wallet, entryType, bucket, direction, amount, currenc
   const existing = await LedgerEntry.findOne({ where: { idempotencyKey }, transaction });
   if (existing) return existing;
   const column = columnFor(bucket);
+  if (!column || !['CREDIT', 'DEBIT'].includes(direction)) throw new Error('Invalid ledger posting instruction.');
   const current = cents(wallet[column]);
   const next = direction === 'CREDIT' ? current + value : current - value;
   if (next < 0n) throw new Error(`Insufficient ${bucket.toLowerCase()} balance.`);
@@ -50,6 +41,7 @@ async function postEntry({ wallet, entryType, bucket, direction, amount, currenc
 }
 
 async function moveBalance({ wallet, from, to, amount, key, entryType, description, payoutRequestId = null, metadata = null }, transaction) {
+  if (!columnFor(from) || !columnFor(to) || from === to) throw new Error('Invalid balance transfer.');
   const value = money(cents(amount));
   await postEntry({ wallet, entryType, bucket: from, direction: 'DEBIT', amount: value, currency: wallet.currency, idempotencyKey: `${key}:debit`, description, payoutRequestId, metadata }, transaction);
   await postEntry({ wallet, entryType, bucket: to, direction: 'CREDIT', amount: value, currency: wallet.currency, idempotencyKey: `${key}:credit`, description, payoutRequestId, metadata }, transaction);
