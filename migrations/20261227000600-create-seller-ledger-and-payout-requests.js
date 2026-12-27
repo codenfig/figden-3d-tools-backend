@@ -62,8 +62,8 @@ module.exports = {
     await queryInterface.addIndex('seller_payout_requests', ['status', 'created_at']);
   },
   async down(queryInterface) {
-    await queryInterface.dropTable('seller_payout_requests');
     await queryInterface.dropTable('seller_ledger_entries');
+    await queryInterface.dropTable('seller_payout_requests');
     await queryInterface.dropTable('seller_wallets');
     for (const type of ['enum_seller_ledger_entries_bucket', 'enum_seller_ledger_entries_direction', 'enum_seller_payout_requests_status', 'enum_seller_wallets_owner_type']) {
       await queryInterface.sequelize.query(`DROP TYPE IF EXISTS "${type}";`);
