@@ -1,0 +1,111 @@
+const { z } = require('zod');
+const { Transaction } = require('sequelize');
+const sequelize = require('../../config/database');
+const User = require('../users/user.model');
+const { Order } = require('../commerce/commerce.models');
+const { PaymentAttempt, PaymentWebhookEvent } = require('./payment.models');
+const flutterwave = require('./flutterwave.service');
+
+const toMinor = value => {
+  const text = String(value);
+  if (!/^\d{1,12}(\.\d{1,2})?$/.test(text)) throw new Error('Invalid stored order amount.');
+  const [whole, fraction = ''] = text.split('.');
+  return BigInt(whole) * 100n + BigInt((fraction + '00').slice(0, 2));
+};
+
+async function createCheckout(req, res) {
+  const order = await Order.findOne({ where: { id: req.params.orderId, userId: req.user.id } });
+  if (!order) return res.status(404).json({ success: false, message: 'Order not found.' });
+  if (order.status !== 'PENDING_PAYMENT' || order.paymentStatus !== 'UNPAID') {
+    return res.status(409).json({ success: false, message: 'This order is not awaiting payment.' });
+  }
+  const existing = await PaymentAttempt.findOne({
+    where: { orderId: order.id, status: ['INITIATING', 'PENDING'] },
+    order: [['createdAt', 'DESC']]
+  });
+  if (existing?.checkoutUrl) {
+    return res.json({ success: true, data: { paymentUrl: existing.checkoutUrl, txRef: existing.txRef, status: existing.status } });
+  }
+  const customer = await User.findByPk(req.user.id, { attributes: ['id', 'fullName', 'email'] });
+  const txRef = flutterwave.createTxRef();
+  const attempt = await PaymentAttempt.create({
+    orderId: order.id, userId: req.user.id, provider: 'FLUTTERWAVE', txRef,
+    status: 'INITIATING', amount: order.totalAmount, currency: order.currency
+  });
+  try {
+    const response = await flutterwave.createCheckout({
+      txRef, amount: order.totalAmount, currency: order.currency, customer,
+      orderId: order.id, orderNumber: order.orderNumber
+    });
+    const checkoutUrl = response.data?.link;
+    if (!checkoutUrl || !checkoutUrl.startsWith('https://')) throw new Error('Payment provider did not return a valid checkout URL.');
+    await attempt.update({ status: 'PENDING', checkoutUrl, providerResponse: { status: response.status, message: response.message } });
+    return res.status(201).json({ success: true, message: 'Continue to the payment provider to complete payment.', data: { paymentUrl: checkoutUrl, txRef, status: 'PENDING' } });
+  } catch (_error) {
+    await attempt.update({ status: 'FAILED' });
+    return res.status(502).json({ success: false, message: 'Unable to start payment. Please try again later.' });
+  }
+}
+
+async function verifyAndApplyPayment({ transactionId, expectedTxRef }) {
+  const response = await flutterwave.verifyTransaction(transactionId);
+  const tx = response.data;
+  if (!tx || tx.tx_ref !== expectedTxRef) throw new Error('Provider transaction reference mismatch.');
+  const attempt = await PaymentAttempt.findOne({ where: { txRef: expectedTxRef, provider: 'FLUTTERWAVE' } });
+  if (!attempt) throw new Error('Payment attempt not found.');
+  const order = await Order.findByPk(attempt.orderId);
+  if (!order) throw new Error('Order not found for payment attempt.');
+
+  const verifiedAmount = tx.amount;
+  const expectedAmount = toMinor(attempt.amount);
+  const actualAmount = toMinor(verifiedAmount);
+  if (tx.status !== 'successful' || tx.currency !== attempt.currency || actualAmount !== expectedAmount) {
+    if (tx.status === 'successful') await attempt.update({ status: 'REQUIRES_REVIEW', providerTransactionId: String(tx.id), providerResponse: { status: tx.status, currency: tx.currency, amount: String(tx.amount) } });
+    else if (!['SUCCESSFUL', 'REQUIRES_REVIEW'].includes(attempt.status)) await attempt.update({ status: 'FAILED', providerTransactionId: String(tx.id) });
+    return { paid: false, reason: 'Payment is not successful or does not exactly match the expected amount and currency.' };
+  }
+
+  return sequelize.transaction({ isolationLevel: Transaction.ISOLATION_LEVELS.SERIALIZABLE }, async transaction => {
+    const lockedAttempt = await PaymentAttempt.findByPk(attempt.id, { transaction, lock: transaction.LOCK.UPDATE });
+    const lockedOrder = await Order.findByPk(order.id, { transaction, lock: transaction.LOCK.UPDATE });
+    if (lockedAttempt.status === 'SUCCESSFUL' && lockedOrder.paymentStatus === 'PAID') return { paid: true, duplicate: true };
+    if (lockedOrder.paymentStatus === 'PAID') return { paid: false, reason: 'Order already has a successful payment.' };
+    await lockedAttempt.update({
+      status: 'SUCCESSFUL', providerTransactionId: String(tx.id), verifiedAt: new Date(),
+      providerResponse: { status: tx.status, currency: tx.currency, amount: String(tx.amount), flwRef: tx.flw_ref || null }
+    }, { transaction });
+    await lockedOrder.update({ status: 'PAID', paymentStatus: 'PAID' }, { transaction });
+    return { paid: true };
+  });
+}
+
+async function webhook(req, res) {
+  if (!flutterwave.verifyWebhookSignature(req.get('verif-hash'))) {
+    return res.status(401).json({ success: false, message: 'Invalid webhook signature.' });
+  }
+  const payload = req.body || {};
+  const data = payload.data || {};
+  const eventKey = data.id ? String(data.id) : null;
+  const txRef = data.tx_ref;
+  if (payload.event !== 'charge.completed' || !eventKey || !txRef) return res.status(200).json({ received: true, ignored: true });
+
+  try {
+    const verified = await verifyAndApplyPayment({ transactionId: eventKey, expectedTxRef: txRef });
+    await PaymentWebhookEvent.findOrCreate({
+      where: { provider: 'FLUTTERWAVE', eventKey },
+      defaults: { provider: 'FLUTTERWAVE', eventKey, txRef, payload, processedAt: new Date() }
+    });
+    return res.status(200).json({ received: true, paid: verified.paid });
+  } catch (_error) {
+    return res.status(200).json({ received: true, processed: false });
+  }
+}
+
+async function getOrderPaymentStatus(req, res) {
+  const order = await Order.findOne({ where: { id: req.params.orderId, userId: req.user.id } });
+  if (!order) return res.status(404).json({ success: false, message: 'Order not found.' });
+  const attempt = await PaymentAttempt.findOne({ where: { orderId: order.id }, order: [['createdAt', 'DESC']] });
+  return res.json({ success: true, data: { orderStatus: order.status, paymentStatus: order.paymentStatus, paymentAttempt: attempt ? { provider: attempt.provider, status: attempt.status, txRef: attempt.txRef } : null } });
+}
+
+module.exports = { createCheckout, webhook, getOrderPaymentStatus };
