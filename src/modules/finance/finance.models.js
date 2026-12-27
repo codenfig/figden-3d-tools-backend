@@ -26,7 +26,7 @@ const LedgerEntry = sequelize.define('SellerLedgerEntry', {
   payoutRequestId: { type: DataTypes.UUID, allowNull: true, field: 'payout_request_id' },
   description: { type: DataTypes.STRING(500), allowNull: true },
   metadata: { type: DataTypes.JSONB, allowNull: true },
-  createdAt: { type: DataTypes.DATE, allowNull: false, field: 'created_at' }
+  createdAt: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW, field: 'created_at' }
 }, { tableName: 'seller_ledger_entries', underscored: true, timestamps: false });
 
 const PayoutRequest = sequelize.define('SellerPayoutRequest', {
