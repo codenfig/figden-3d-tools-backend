@@ -5,6 +5,9 @@ function getStorageConfig() {
   if (!S3_BUCKET || !S3_ACCESS_KEY_ID || !S3_SECRET_ACCESS_KEY) {
     throw new Error('Object storage is not configured. Set S3_BUCKET, S3_ACCESS_KEY_ID and S3_SECRET_ACCESS_KEY.');
   }
+  if (process.env.NODE_ENV === 'production' && S3_ENDPOINT && !S3_ENDPOINT.startsWith('https://')) {
+    throw new Error('S3_ENDPOINT must use HTTPS in production.');
+  }
   return { bucket: S3_BUCKET, region: S3_REGION || 'auto', endpoint: S3_ENDPOINT || undefined };
 }
 
