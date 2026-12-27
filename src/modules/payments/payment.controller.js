@@ -1,4 +1,3 @@
-const { z } = require('zod');
 const { Transaction } = require('sequelize');
 const sequelize = require('../../config/database');
 const User = require('../users/user.model');
@@ -93,12 +92,32 @@ async function webhook(req, res) {
     const verified = await verifyAndApplyPayment({ transactionId: eventKey, expectedTxRef: txRef });
     await PaymentWebhookEvent.findOrCreate({
       where: { provider: 'FLUTTERWAVE', eventKey },
-      defaults: { provider: 'FLUTTERWAVE', eventKey, txRef, payload, processedAt: new Date() }
+      defaults: { provider: 'FLUTTERWAVE', eventKey, txRef, payload: { event: payload.event, data: { id: data.id, tx_ref: txRef, status: data.status || null, amount: data.amount || null, currency: data.currency || null } }, processedAt: new Date() }
     });
     return res.status(200).json({ received: true, paid: verified.paid });
   } catch (_error) {
-    return res.status(200).json({ received: true, processed: false });
+    return res.status(500).json({ received: true, processed: false });
   }
+}
+
+
+async function callback(req, res) {
+  const transactionId = req.query.transaction_id;
+  const txRef = req.query.tx_ref;
+  let result = { paid: false };
+  let orderId = '';
+  if (typeof transactionId === 'string' && typeof txRef === 'string') {
+    try {
+      const attempt = await PaymentAttempt.findOne({ where: { txRef, provider: 'FLUTTERWAVE' } });
+      if (attempt) {
+        orderId = attempt.orderId;
+        result = await verifyAndApplyPayment({ transactionId, expectedTxRef: txRef });
+      }
+    } catch (_error) { result = { paid: false }; }
+  }
+  const frontend = (process.env.FRONTEND_URL || 'http://localhost:4200').split(',')[0].trim().replace(/\\/$/, '');
+  const params = new URLSearchParams({ status: result.paid ? 'success' : 'pending', ...(orderId ? { orderId } : {}) });
+  return res.redirect(303, `${frontend}/payment-result?${params.toString()}`);
 }
 
 async function getOrderPaymentStatus(req, res) {
@@ -108,4 +127,4 @@ async function getOrderPaymentStatus(req, res) {
   return res.json({ success: true, data: { orderStatus: order.status, paymentStatus: order.paymentStatus, paymentAttempt: attempt ? { provider: attempt.provider, status: attempt.status, txRef: attempt.txRef } : null } });
 }
 
-module.exports = { createCheckout, webhook, getOrderPaymentStatus };
+module.exports = { createCheckout, webhook, callback, getOrderPaymentStatus };
