@@ -61,11 +61,11 @@ The bucket must remain private and must not have public-read access. Configure C
 
 Seller upload workflow:
 1. Request a signed upload URL with `POST /api/storage/products/:productId/files/upload-url`.
-2. PUT the raw file bytes to the returned `uploadUrl`, using the exact MIME `Content-Type` supplied in the request.
+2. POST a multipart form to the returned `uploadUrl`; append every returned `fields` entry and then append the binary file under the `file` field. The signed policy enforces the maximum object size and exact MIME `Content-Type`.
 3. Confirm upload with `POST /api/storage/files/:fileId/complete`.
 4. Retrieve seller-owned file metadata with `GET /api/storage/products/:productId/files`.
 
-The API currently accepts selected Blender, 3D, image, archive and documentation formats up to 2 GB. Upload completion checks the object size and content type. The signed upload URL expires after 10 minutes; download URLs expire after 2 minutes. Product files remain private. Download access is currently limited to the owning approved seller and administrators; customer entitlement checks will be connected to orders/licences before customer downloads are enabled. Perform malware scanning and archive inspection before publishing seller uploads.
+The API currently accepts selected Blender, 3D, image, archive and documentation formats up to 2 GB. The signed POST policy limits uploaded object size and fixes the declared MIME type; upload completion independently checks the stored object size and content type. The signed upload URL expires after 10 minutes; download URLs expire after 2 minutes. Product files remain private. Download access is currently limited to the owning approved seller and administrators; customer entitlement checks will be connected to orders/licences before customer downloads are enabled. Perform malware scanning and archive inspection before publishing seller uploads.
 
 ## Database
 Run migrations with `npm run db:migrate`. Do not use Sequelize `sync({ alter: true })` in production; use reviewed migrations.
