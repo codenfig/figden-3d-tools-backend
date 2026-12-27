@@ -48,6 +48,25 @@ Backend API for the Figden 3D Tools multi-vendor marketplace for Blender add-ons
 - `POST /api/catalog/seller/products/:id/submit` (approved seller)
 - `PATCH /api/catalog/admin/products/:id/review` (ADMIN or SUPER_ADMIN)
 
+### Digital asset storage
+Private S3-compatible object storage is configured through `.env`:
+- `S3_ENDPOINT` (optional for AWS S3; set for providers such as Cloudflare R2 or MinIO)
+- `S3_REGION`
+- `S3_BUCKET`
+- `S3_ACCESS_KEY_ID`
+- `S3_SECRET_ACCESS_KEY`
+- `S3_FORCE_PATH_STYLE` (usually true for local MinIO)
+
+The bucket must remain private and must not have public-read access. Configure CORS on the bucket to allow the Angular frontend origin to send PUT requests with the signed `Content-Type` header. Never expose storage credentials to the frontend.
+
+Seller upload workflow:
+1. Request a signed upload URL with `POST /api/storage/products/:productId/files/upload-url`.
+2. PUT the raw file bytes to the returned `uploadUrl`, using the exact MIME `Content-Type` supplied in the request.
+3. Confirm upload with `POST /api/storage/files/:fileId/complete`.
+4. Retrieve seller-owned file metadata with `GET /api/storage/products/:productId/files`.
+
+The API currently accepts selected Blender, 3D, image, archive and documentation formats up to 2 GB. Upload completion checks the object size and content type. The signed upload URL expires after 10 minutes; download URLs expire after 2 minutes. Product files remain private. Download access is currently limited to the owning approved seller and administrators; customer entitlement checks will be connected to orders/licences before customer downloads are enabled. Perform malware scanning and archive inspection before publishing seller uploads.
+
 ## Database
 Run migrations with `npm run db:migrate`. Do not use Sequelize `sync({ alter: true })` in production; use reviewed migrations.
 
