@@ -1,6 +1,7 @@
 const crypto = require('crypto');
 const path = require('path');
-const { PutObjectCommand, HeadObjectCommand, GetObjectCommand } = require('@aws-sdk/client-s3');
+const { HeadObjectCommand, GetObjectCommand } = require('@aws-sdk/client-s3');
+const { createPresignedPost } = require('@aws-sdk/s3-presigned-post');
 const { getSignedUrl } = require('@aws-sdk/s3-request-presigner');
 const { createStorageClient, getStorageConfig } = require('../../config/object-storage');
 
@@ -31,9 +32,12 @@ async function createUploadUrl({ productId, fileId, originalName, mimeType }) {
   const client = createStorageClient();
   const safeName = path.basename(originalName).replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 180);
   const key = 'products/' + productId + '/' + fileId + '/' + crypto.randomUUID() + '-' + safeName;
-  const command = new PutObjectCommand({ Bucket: config.bucket, Key: key, ContentType: mimeType });
-  const uploadUrl = await getSignedUrl(client, command, { expiresIn: 600 });
-  return { key, uploadUrl, expiresInSeconds: 600 };
+  const post = await createPresignedPost(client, {
+    Bucket: config.bucket, Key: key, Expires: 600,
+    Fields: { 'Content-Type': mimeType },
+    Conditions: [['content-length-range', 1, MAX_FILE_SIZE], ['eq', '$Content-Type', mimeType]]
+  });
+  return { key, method: 'POST', uploadUrl: post.url, fields: post.fields, expiresInSeconds: 600 };
 }
 
 async function inspectObject(key) {
