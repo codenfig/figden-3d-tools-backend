@@ -21,3 +21,28 @@ test('rejects malformed or over-precision monetary values', () => {
     assert.throws(() => cents(value));
   }
 });
+
+
+const { canTransitionPayout } = require('../src/modules/finance/finance.service');
+
+test('payout transitions permit only the documented lifecycle paths', () => {
+  assert.equal(canTransitionPayout('REQUESTED', 'APPROVED'), true);
+  assert.equal(canTransitionPayout('REQUESTED', 'CANCELLED'), true);
+  assert.equal(canTransitionPayout('APPROVED', 'PAID'), true);
+  assert.equal(canTransitionPayout('APPROVED', 'FAILED'), true);
+  assert.equal(canTransitionPayout('APPROVED', 'CANCELLED'), true);
+});
+
+test('payout transitions reject bypasses and all terminal-state changes', () => {
+  for (const [current, next] of [
+    ['REQUESTED', 'PAID'],
+    ['REQUESTED', 'FAILED'],
+    ['PAID', 'FAILED'],
+    ['PAID', 'CANCELLED'],
+    ['FAILED', 'PAID'],
+    ['CANCELLED', 'APPROVED'],
+    ['UNKNOWN', 'APPROVED']
+  ]) {
+    assert.equal(canTransitionPayout(current, next), false, `${current} -> ${next} must be rejected`);
+  }
+});
