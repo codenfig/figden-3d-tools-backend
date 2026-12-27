@@ -13,4 +13,7 @@ const SellerProfile = sequelize.define('SellerProfile', {
   reviewedAt: { type: DataTypes.DATE, allowNull: true, field: 'reviewed_at' },
   reviewNote: { type: DataTypes.STRING(1000), allowNull: true, field: 'review_note' }
 }, { tableName: 'seller_profiles', underscored: true });
+const User = require('../users/user.model');
+SellerProfile.belongsTo(User, { as: 'user', foreignKey: 'userId' });
+User.hasOne(SellerProfile, { as: 'sellerProfile', foreignKey: 'userId' });
 module.exports = SellerProfile;
