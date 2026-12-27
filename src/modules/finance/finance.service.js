@@ -27,7 +27,14 @@ async function postEntry({ wallet, entryType, bucket, direction, amount, currenc
   const value = cents(amount);
   if (value <= 0n) throw new Error('Ledger amount must be positive.');
   const existing = await LedgerEntry.findOne({ where: { idempotencyKey }, transaction });
-  if (existing) return existing;
+  if (existing) {
+    const samePosting = existing.walletId === wallet.id &&
+      existing.entryType === entryType && existing.bucket === bucket &&
+      existing.direction === direction && cents(existing.amount) === value &&
+      existing.currency === currency;
+    if (!samePosting) throw Object.assign(new Error('Idempotency key was already used for a different ledger posting.'), { status: 409 });
+    return existing;
+  }
   const column = columnFor(bucket);
   if (!column || !['CREDIT', 'DEBIT'].includes(direction)) throw new Error('Invalid ledger posting instruction.');
   const current = cents(wallet[column]);
