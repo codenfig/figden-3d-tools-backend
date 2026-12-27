@@ -67,10 +67,19 @@ Seller upload workflow:
 
 The API currently accepts selected Blender, 3D, image, archive and documentation formats up to 2 GB. The signed POST policy limits uploaded object size and fixes the declared MIME type; upload completion independently checks the stored object size and content type. The signed upload URL expires after 10 minutes; download URLs expire after 2 minutes. Product files remain private. Download access is currently limited to the owning approved seller and administrators; customer entitlement checks will be connected to orders/licences before customer downloads are enabled. Perform malware scanning and archive inspection before publishing seller uploads.
 
+### Cart and orders
+- `GET /api/commerce/cart` (authenticated)
+- `POST /api/commerce/cart/items` with `{ "productId": "<published-product-uuid>" }` (authenticated)
+- `DELETE /api/commerce/cart/items/:itemId` (authenticated)
+- `POST /api/commerce/checkout` (authenticated; creates a pending, unpaid order)
+- `GET /api/commerce/orders` (authenticated; paginated customer order history)
+
+Checkout uses catalogue prices from the database, requires all cart items to share one currency, and snapshots product names, seller IDs, prices and the proposed 20% commission split into order records. The commission rate is an initial implementation assumption and should be made configurable before launch. Digital products are single-quantity cart entries. Orders remain `PENDING_PAYMENT` / `UNPAID`: this API does not initiate or verify a payment, create a licence, or grant customer downloads. Payment confirmation must later come only from a verified, idempotent provider webhook.
+
 ## Database
 Run migrations with `npm run db:migrate`. Do not use Sequelize `sync({ alter: true })` in production; use reviewed migrations.
 
 ## Security and launch readiness
 Never commit `.env`, credentials, private keys, payment secrets or customer data. Configure production TLS, secure secret storage, exact CORS origins, rate limits, backups and monitoring before deployment. Configure a trusted email provider and implement email verification/password recovery before public launch.
 
-Digital file storage and signed downloads, checkout, payments, commissions, seller wallets and weekly payouts are not yet implemented. Payment-provider eligibility, seller KYC, international payouts, tax treatment and marketplace legal requirements must be verified before enabling transactions.
+Digital file storage and signed downloads are implemented for seller/admin workflows. Cart and pending-order creation are implemented; payment collection, verified payment webhooks, licences, customer downloads, seller wallets and weekly payouts are not yet implemented. Payment-provider eligibility, seller KYC, international payouts, tax treatment and marketplace legal requirements must be verified before enabling transactions.
