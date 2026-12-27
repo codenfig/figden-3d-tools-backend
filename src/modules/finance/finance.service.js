@@ -12,6 +12,18 @@ const columnFor = bucket => ({
   RESERVED: 'reservedBalance', PAID_OUT: 'paidOutBalance'
 })[bucket];
 
+const PAYOUT_TRANSITIONS = Object.freeze({
+  REQUESTED: Object.freeze(['APPROVED', 'CANCELLED']),
+  APPROVED: Object.freeze(['PAID', 'FAILED', 'CANCELLED']),
+  PAID: Object.freeze([]),
+  FAILED: Object.freeze([]),
+  CANCELLED: Object.freeze([])
+});
+
+function canTransitionPayout(current, next) {
+  return (PAYOUT_TRANSITIONS[current] || []).includes(next);
+}
+
 async function getOrCreateWallet({ sellerId = null, currency, ownerType = 'SELLER' }, transaction) {
   const normalizedCurrency = String(currency || '').toUpperCase();
   if (!/^[A-Z]{3}$/.test(normalizedCurrency)) throw new Error('Invalid wallet currency.');
@@ -86,4 +98,4 @@ async function allocatePaidOrder({ order, items }, transaction) {
   }
 }
 
-module.exports = { cents, money, getOrCreateWallet, postEntry, moveBalance, allocatePaidOrder };
+module.exports = { cents, money, getOrCreateWallet, postEntry, moveBalance, allocatePaidOrder, canTransitionPayout };

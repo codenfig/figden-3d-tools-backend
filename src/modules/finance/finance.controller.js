@@ -92,8 +92,7 @@ async function reviewPayout(req, res) {
       if (!request) return null;
       const wallet = await SellerWallet.findByPk(request.walletId, { transaction, lock: transaction.LOCK.UPDATE });
       const next = parsed.data.status;
-      const allowed = request.status === 'REQUESTED' ? ['APPROVED', 'CANCELLED'] : request.status === 'APPROVED' ? ['PAID', 'FAILED', 'CANCELLED'] : [];
-      if (!allowed.includes(next)) throw Object.assign(new Error(`Cannot change payout from ${request.status} to ${next}.`), { status: 409 });
+      if (!finance.canTransitionPayout(request.status, next)) throw Object.assign(new Error(`Cannot change payout from ${request.status} to ${next}.`), { status: 409 });
       if (next === 'PAID') {
         if (!parsed.data.externalReference) throw Object.assign(new Error('An external payment reference is required when marking a payout paid.'), { status: 400 });
         await finance.moveBalance({ wallet, from: 'RESERVED', to: 'PAID_OUT', amount: request.amount, key: `payout:${request.id}:paid`, entryType: 'PAYOUT_PAID', payoutRequestId: request.id, description: 'Payout recorded as paid', metadata: { externalReference: parsed.data.externalReference } }, transaction);
