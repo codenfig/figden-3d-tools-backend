@@ -41,7 +41,7 @@ async function requestUpload(req, res) {
       sizeBytes: parsed.data.sizeBytes, status: 'PENDING_UPLOAD'
     });
     return res.status(201).json({
-      success: true, message: 'Upload URL created. Upload the file directly to object storage, then complete the upload.',
+      success: true, message: 'Upload URL created. POST the signed form fields and file to object storage, then complete the upload.',
       data: { file: { id: file.id, originalName: file.originalName, fileRole: file.fileRole, status: file.status }, upload }
     });
   } catch (error) {
