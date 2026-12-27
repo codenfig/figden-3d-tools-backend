@@ -15,4 +15,10 @@ const Product = sequelize.define('Product', {
   rejectionReason: { type: DataTypes.STRING(1000), allowNull: true, field: 'rejection_reason' },
   publishedAt: { type: DataTypes.DATE, allowNull: true, field: 'published_at' }
 }, { tableName: 'products', underscored: true });
+const Category = require('./category.model');
+const SellerProfile = require('../sellers/seller.model');
+Product.belongsTo(Category, { as: 'category', foreignKey: 'categoryId' });
+Product.belongsTo(SellerProfile, { as: 'seller', foreignKey: 'sellerId' });
+Category.hasMany(Product, { as: 'products', foreignKey: 'categoryId' });
+SellerProfile.hasMany(Product, { as: 'products', foreignKey: 'sellerId' });
 module.exports = Product;
