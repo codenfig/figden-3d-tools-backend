@@ -28,7 +28,7 @@ async function listLedger(req, res) {
 
 async function requestPayout(req, res) {
   const parsed = z.object({
-    amount: z.string().regex(/^\\d{1,12}(\\.\\d{1,2})?$/),
+    amount: z.string().regex(/^\d{1,12}(\.\d{1,2})?$/),
     currency: z.string().length(3).transform(v => v.toUpperCase()),
     note: z.string().trim().max(500).optional()
   }).strict().safeParse(req.body);
@@ -109,7 +109,7 @@ async function reviewPayout(req, res) {
 async function releasePending(req, res) {
   const parsed = z.object({
     sellerId: z.string().uuid(), currency: z.string().length(3).transform(v => v.toUpperCase()),
-    amount: z.string().regex(/^\d{1,12}(\.\d{1,2})?$/), reason: z.string().trim().min(5).max(500),
+    amount: z.string().regex(/^\d{1,12}(\.\d{1,2})?$/),
     idempotencyKey: z.string().trim().min(8).max(100).regex(/^[A-Za-z0-9._:-]+$/)
   }).strict().safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ success: false, message: 'Provide sellerId, currency, amount, reason and a unique idempotencyKey.' });
