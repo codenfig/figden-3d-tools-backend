@@ -1,5 +1,6 @@
 const { DataTypes } = require('sequelize');
 const sequelize = require('../../config/database');
+const Product = require('../catalog/product.model');
 
 const Cart = sequelize.define('Cart', {
   id: { type: DataTypes.UUID, defaultValue: DataTypes.UUIDV4, primaryKey: true },
@@ -41,6 +42,7 @@ const OrderItem = sequelize.define('OrderItem', {
 
 Cart.hasMany(CartItem, { as: 'items', foreignKey: 'cartId', onDelete: 'CASCADE' });
 CartItem.belongsTo(Cart, { foreignKey: 'cartId' });
+CartItem.belongsTo(Product, { as: 'product', foreignKey: 'productId' });
 Order.hasMany(OrderItem, { as: 'items', foreignKey: 'orderId' });
 OrderItem.belongsTo(Order, { foreignKey: 'orderId' });
 
