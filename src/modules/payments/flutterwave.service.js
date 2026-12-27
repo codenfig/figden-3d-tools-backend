@@ -33,7 +33,7 @@ function createTxRef() {
 }
 
 async function createCheckout({ txRef, amount, currency, customer, orderId, orderNumber }) {
-  const redirectUrl = requiredEnv('FLW_REDIRECT_URL');
+  const redirectUrl = requiredEnv('FLW_CALLBACK_URL');
   const paymentOptions = currency === 'TZS'
     ? (process.env.FLW_TZS_PAYMENT_OPTIONS || 'card,mobilemoneytanzania')
     : (process.env.FLW_INTL_PAYMENT_OPTIONS || 'card');
