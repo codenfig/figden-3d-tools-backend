@@ -54,6 +54,10 @@ module.exports = {
       created_at: { type: Sequelize.DATE, allowNull: false, defaultValue: Sequelize.fn('NOW') },
       updated_at: { type: Sequelize.DATE, allowNull: false, defaultValue: Sequelize.fn('NOW') }
     });
+    await queryInterface.addConstraint('seller_ledger_entries', { fields: ['payout_request_id'], type: 'foreign key', name: 'seller_ledger_payout_request_fk', references: { table: 'seller_payout_requests', field: 'id' }, onUpdate: 'CASCADE', onDelete: 'RESTRICT' });
+    await queryInterface.sequelize.query('ALTER TABLE seller_wallets ADD CONSTRAINT seller_wallet_balances_nonnegative CHECK (pending_balance >= 0 AND available_balance >= 0 AND reserved_balance >= 0 AND paid_out_balance >= 0)');
+    await queryInterface.sequelize.query('ALTER TABLE seller_ledger_entries ADD CONSTRAINT seller_ledger_amount_positive CHECK (amount > 0)');
+    await queryInterface.sequelize.query('ALTER TABLE seller_payout_requests ADD CONSTRAINT seller_payout_amount_positive CHECK (amount > 0)');
     await queryInterface.addIndex('seller_payout_requests', ['seller_id', 'created_at']);
     await queryInterface.addIndex('seller_payout_requests', ['status', 'created_at']);
   },
