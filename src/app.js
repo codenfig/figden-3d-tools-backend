@@ -15,6 +15,7 @@ app.use('/api/users', require('./modules/users/user.routes'));
 app.use('/api/sellers', require('./modules/sellers/seller.routes'));
 app.use('/api/catalog', require('./modules/catalog/catalog.routes'));
 app.use('/api/storage', require('./modules/storage/storage.routes'));
+app.use('/api/commerce', require('./modules/commerce/commerce.routes'));
 app.get('/api/health', (_req, res) => res.json({ success: true, application: process.env.APP_NAME || 'Figden 3D Tools', message: 'API is running', timestamp: new Date().toISOString() }));
 app.get('/api/health/db', async (_req, res) => {
   try { await require('./config/database').authenticate(); res.json({ success: true, message: 'PostgreSQL connection successful' }); }
