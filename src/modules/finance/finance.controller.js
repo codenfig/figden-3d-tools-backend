@@ -1,6 +1,4 @@
 const { z } = require('zod');
-const { Transaction } = require('sequelize');
-const sequelize = require('../../config/database');
 const SellerProfile = require('../sellers/seller.model');
 const { SellerWallet, LedgerEntry, PayoutRequest } = require('./finance.models');
 const finance = require('./finance.service');
@@ -30,36 +28,31 @@ async function listLedger(req, res) {
 
 async function requestPayout(req, res) {
   const parsed = z.object({
-    amount: z.string().regex(/^\d{1,12}(\.\d{1,2})?$/),
+    amount: z.string().regex(/^\\d{1,12}(\\.\\d{1,2})?$/),
     currency: z.string().length(3).transform(v => v.toUpperCase()),
     note: z.string().trim().max(500).optional()
   }).strict().safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ success: false, message: 'Provide a valid amount and three-letter currency code.' });
   if (finance.cents(parsed.data.amount) <= 0n) return res.status(400).json({ success: false, message: 'Payout amount must be greater than zero.' });
+  const idempotencyKey = req.get('Idempotency-Key');
+  if (!idempotencyKey || !/^[A-Za-z0-9._:-]{8,120}$/.test(idempotencyKey)) {
+    return res.status(400).json({ success: false, message: 'A valid Idempotency-Key header is required (8–120 safe characters).' });
+  }
   const seller = await sellerProfile(req.user.id);
   if (!seller) return res.status(403).json({ success: false, message: 'An approved seller account is required.' });
   try {
-    const payout = await sequelize.transaction({ isolationLevel: Transaction.ISOLATION_LEVELS.SERIALIZABLE }, async transaction => {
-      const wallet = await SellerWallet.findOne({
-        where: { ownerType: 'SELLER', sellerId: seller.id, currency: parsed.data.currency },
-        transaction, lock: transaction.LOCK.UPDATE
-      });
-      if (!wallet) throw Object.assign(new Error('No wallet exists for this currency.'), { status: 409 });
-      const amount = finance.money(finance.cents(parsed.data.amount));
-      const request = await PayoutRequest.create({
-        sellerId: seller.id, walletId: wallet.id, amount, currency: wallet.currency,
-        status: 'REQUESTED', sellerNote: parsed.data.note || null
-      }, { transaction });
-      await finance.moveBalance({
-        wallet, from: 'AVAILABLE', to: 'RESERVED', amount, key: `payout:${request.id}:reserve`,
-        entryType: 'PAYOUT_RESERVED', payoutRequestId: request.id, description: 'Seller payout request reserved'
-      }, transaction);
-      return request;
+    const result = await finance.createPayoutRequest({
+      sellerId: seller.id, currency: parsed.data.currency, amount: parsed.data.amount,
+      idempotencyKey, sellerNote: parsed.data.note || null
     });
-    return res.status(201).json({ success: true, message: 'Payout request submitted. Funds are reserved pending review.', data: { payoutRequest: payout } });
+    return res.status(result.replayed ? 200 : 201).json({
+      success: true,
+      message: result.replayed ? 'Existing payout request returned; no additional funds were reserved.' : 'Payout request submitted. Funds are reserved pending review.',
+      data: { payoutRequest: result.payoutRequest || result.payout, replayed: result.replayed }
+    });
   } catch (error) {
     if (error.status) return res.status(error.status).json({ success: false, message: error.message });
-    if (error.name === 'SequelizeSerializationError' || error.original?.code === '40001') return res.status(409).json({ success: false, message: 'Wallet changed during the request. Please try again.' });
+    if (error.name === 'SequelizeSerializationError' || error.original?.code === '40001') return res.status(409).json({ success: false, message: 'Wallet changed during the request. Retry using the same Idempotency-Key.' });
     if (error.message?.includes('Insufficient')) return res.status(409).json({ success: false, message: 'Insufficient available balance.' });
     throw error;
   }
